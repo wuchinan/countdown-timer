@@ -1,0 +1,719 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#000000" id="themeColor">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-180.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="倒數計時器">
+<meta name="robots" content="noindex">
+<title>倒數計時器</title>
+<style>
+  :root {
+    --bg: #000000;
+    --fg: #ffffff;
+    --surface: #1b1c1f;
+    --surface-2: #2a2c31;
+    --line: #43464d;
+    --text: #f2f2f3;
+    --muted: #b0b3ba;
+    --safe-t: env(safe-area-inset-top, 0px);
+    --safe-r: env(safe-area-inset-right, 0px);
+    --safe-b: env(safe-area-inset-bottom, 0px);
+    --safe-l: env(safe-area-inset-left, 0px);
+    --panel-w: calc(360px + var(--safe-r));
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  html, body { margin: 0; height: 100%; overscroll-behavior: none; -webkit-text-size-adjust: 100%; }
+  body {
+    overflow: hidden;
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+    background: var(--bg);
+    color: var(--text);
+    font: 15px/1.5 "Microsoft JhengHei UI", "Microsoft JhengHei", "PingFang TC", "Noto Sans TC", system-ui, sans-serif;
+  }
+
+  /* 大數字 */
+  .stage {
+    position: fixed; inset: 0 var(--safe-r) 0 var(--safe-l);
+    display: grid; place-items: center;
+    overflow: hidden;
+  }
+  .time {
+    display: flex;
+    line-height: 1;
+    white-space: pre;
+    color: var(--fg);
+    -webkit-user-select: none; user-select: none;
+    cursor: default;
+  }
+  .time span { flex: none; display: block; text-align: center; }
+
+  /* 控制列 */
+  .bar {
+    position: absolute; left: 0; right: 0; bottom: calc(24px + var(--safe-b));
+    width: max-content; max-width: calc(100% - 24px);
+    margin: 0 auto; padding: 6px;
+    display: flex; gap: 4px;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    transition: opacity .2s;
+  }
+  button {
+    font: inherit; color: var(--text);
+    background: transparent;
+    border: 0; border-radius: 8px;
+    padding: 8px 14px;
+    white-space: nowrap;
+    -webkit-user-select: none; user-select: none;
+    cursor: pointer;
+  }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+  button.primary { background: var(--text); color: #131416; font-weight: 700; min-width: 7.5em; }
+  button.outline { border: 1px solid var(--line); }
+  @media (hover: hover) {
+    button:hover { background: var(--surface-2); }
+    button.primary:hover { background: #ffffff; }
+  }
+  kbd { font: 12px/1 Consolas, monospace; color: var(--muted); margin-left: 6px; }
+  .primary kbd { color: #55585f; font-family: inherit; font-weight: 400; }
+  :focus-visible { outline: 2px solid #7db4ff; outline-offset: 2px; }
+
+  body.quiet { cursor: none; }
+  body.quiet .time { cursor: none; }
+  body.quiet .bar:not(:focus-within) { opacity: 0; pointer-events: none; }
+
+  /* 設定面板 */
+  .panel {
+    position: fixed; top: 0; right: 0; bottom: 0;
+    width: var(--panel-w);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: calc(16px + var(--safe-t)) calc(20px + var(--safe-r)) calc(24px + var(--safe-b)) 20px;
+    background: var(--surface);
+    border-left: 1px solid var(--line);
+    color-scheme: dark;
+  }
+  .panel:focus { outline: none; }
+  body.panel-open .stage { right: var(--panel-w); }
+  .panel header { display: flex; align-items: center; justify-content: space-between; }
+  .panel h1 { margin: 0; font-size: 18px; }
+  .panel h2 { margin: 20px 0 6px; padding-top: 16px; border-top: 1px solid var(--line); font-size: 14px; color: var(--muted); }
+  .row { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 42px; }
+  .row > label, .row > .label { flex: none; }
+  .row .field { display: flex; align-items: center; gap: 6px; }
+  .panel input[type=number], .panel input[type=text], .panel select {
+    font: inherit; color: var(--text);
+    background: var(--surface-2);
+    border: 1px solid var(--line); border-radius: 6px;
+    padding: 5px 8px;
+  }
+  .panel input[type=number] { width: 68px; font-variant-numeric: tabular-nums; }
+  .panel select, .panel input[type=text] { width: 190px; }
+  .panel input[type=color] { width: 56px; height: 32px; padding: 2px; background: var(--surface-2); border: 1px solid var(--line); border-radius: 6px; cursor: pointer; }
+  .panel input[type=range] { width: 130px; accent-color: #7db4ff; }
+  .panel input[type=checkbox] { width: 20px; height: 20px; accent-color: #7db4ff; }
+  .panel output { min-width: 3.2em; text-align: right; font-variant-numeric: tabular-nums; }
+  .hex { font: 13px Consolas, monospace; color: var(--muted); }
+  .hint { margin: 4px 0 0; font-size: 13px; color: #ffd479; }
+  .sample {
+    display: flex; justify-content: space-around; align-items: center;
+    margin-top: 8px; padding: 12px 8px;
+    background: var(--bg);
+    border: 1px solid var(--line); border-radius: 8px;
+    font-size: 34px; line-height: 1.2;
+  }
+  .tests { display: flex; gap: 8px; margin-top: 6px; }
+  .tests button { flex: 1; padding: 6px 4px; }
+  #restore { width: 100%; margin-top: 24px; }
+
+  /* 觸控裝置：不顯示快捷鍵、按鈕加高、輸入欄 16px 以免 iPhone 自動放大 */
+  @media (hover: none) and (pointer: coarse) {
+    kbd { display: none; }
+    button { padding: 11px 12px; }
+    button.primary { min-width: 6em; }
+    .panel input[type=number], .panel input[type=text], .panel select { font-size: 16px; }
+    .tests button { padding: 11px 4px; }
+  }
+  /* 手機橫放：控制列貼近底部，不壓到數字 */
+  @media (max-height: 500px) { .bar { bottom: max(8px, var(--safe-b)); } }
+  @media (max-width: 640px), (max-width: 760px) and (orientation: portrait) {
+    .panel { padding: 16px 20px calc(24px + var(--safe-b)); left: 0; top: auto; width: auto; height: 58%; border-left: 0; border-top: 1px solid var(--line); }
+    body.panel-open .stage { right: 0; bottom: 58%; }
+    .bar { bottom: calc(12px + var(--safe-b)); }
+    body.panel-open .bar { bottom: 12px; }
+    .bar button { padding-left: 10px; padding-right: 10px; }
+    .bar button.primary { min-width: 0; }
+    kbd { display: none; }
+  }
+  @media (prefers-reduced-motion: reduce) { .bar { transition: none; } }
+</style>
+</head>
+<body>
+
+<main class="stage" id="stage">
+  <div class="time" id="time" role="timer"></div>
+  <div class="bar" id="bar">
+    <button class="primary" id="toggle"><span id="toggleText">開始</span><kbd>空白鍵</kbd></button>
+    <button id="reset">重設<kbd>R</kbd></button>
+    <button id="full">全螢幕<kbd>F</kbd></button>
+    <button id="mute"><span id="muteText">靜音</span><kbd>M</kbd></button>
+    <button id="settings" aria-controls="panel" aria-expanded="false">設定<kbd>S</kbd></button>
+  </div>
+</main>
+
+<aside class="panel" id="panel" tabindex="-1" aria-label="設定" hidden>
+  <header>
+    <h1>設定</h1>
+    <button class="outline" id="close">關閉</button>
+  </header>
+
+  <h2>時間</h2>
+  <div class="row">
+    <span class="label">倒數時間</span>
+    <span class="field">
+      <input type="number" inputmode="numeric" id="downMin" min="0" max="999" aria-label="倒數分鐘"> 分
+      <input type="number" inputmode="numeric" id="downSecs" min="0" max="59" aria-label="倒數秒數"> 秒
+    </span>
+  </div>
+  <div class="row">
+    <span class="label">正數時間</span>
+    <span class="field">
+      <input type="number" inputmode="numeric" id="upMin" min="0" max="999" aria-label="正數分鐘"> 分
+      <input type="number" inputmode="numeric" id="upSecs" min="0" max="59" aria-label="正數秒數"> 秒
+    </span>
+  </div>
+  <p class="hint" id="timeHint" role="status" hidden></p>
+
+  <h2>文字</h2>
+  <div class="row">
+    <label for="font">字型</label>
+    <select id="font"></select>
+  </div>
+  <div class="row" id="customRow" hidden>
+    <label for="customFont">字型名稱</label>
+    <input type="text" id="customFont" placeholder="例如 Century Gothic" spellcheck="false">
+  </div>
+  <p class="hint" id="fontHint" role="status" hidden>這台裝置找不到此字型，暫以 Arial 顯示。</p>
+  <div class="row">
+    <label for="size">字體大小</label>
+    <span class="field"><input type="range" id="size" min="10" max="100" step="1"><output id="sizeOut" for="size"></output></span>
+  </div>
+
+  <h2>顏色</h2>
+  <div class="row">
+    <label for="bg">背景顏色</label>
+    <span class="field"><span class="hex" id="bgHex"></span><input type="color" id="bg"></span>
+  </div>
+  <div class="row">
+    <label for="downColor">倒數字體顏色</label>
+    <span class="field"><span class="hex" id="downColorHex"></span><input type="color" id="downColor"></span>
+  </div>
+  <div class="row">
+    <label for="upColor">正數字體顏色</label>
+    <span class="field"><span class="hex" id="upColorHex"></span><input type="color" id="upColor"></span>
+  </div>
+  <div class="sample" id="sample" aria-hidden="true"><span id="sampleDown">05:00</span><span id="sampleUp">−05:00</span></div>
+
+  <h2>提示音效</h2>
+  <div class="row">
+    <label for="sound">開啟音效</label>
+    <input type="checkbox" id="sound">
+  </div>
+  <div class="row">
+    <label for="volume">音量</label>
+    <span class="field"><input type="range" id="volume" min="5" max="100" step="5"><output id="volumeOut" for="volume"></output></span>
+  </div>
+  <div class="row">
+    <label for="beepLast">歸零前逐秒嗶聲</label>
+    <span class="field">最後 <input type="number" inputmode="numeric" id="beepLast" min="0" max="60"> 秒</span>
+  </div>
+  <div class="tests" role="group" aria-label="試聽音效">
+    <button class="outline" data-test="tick">逐秒嗶聲</button>
+    <button class="outline" data-test="zero">時間到</button>
+    <button class="outline" data-test="end">正數結束</button>
+  </div>
+
+  <button class="outline" id="restore">恢復預設值</button>
+</aside>
+
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const MINUS = '\u2212';
+const STORE_KEY = 'countdown-timer-settings';
+
+/* ---------- 設定 ---------- */
+const DEFAULTS = Object.freeze({
+  downSec: 300, upSec: 300,
+  font: 'Bahnschrift', customFont: '', size: 100,
+  bg: '#000000', downColor: '#ffffff', upColor: '#ff0000',
+  sound: true, volume: 70, beepLast: 5
+});
+const CUSTOM = '__custom__';
+const FONTS = [
+  { name: 'Bahnschrift', label: 'Bahnschrift', weight: 700 },
+  { name: 'DIN Alternate', label: 'DIN Alternate', weight: 700 },
+  { name: 'DIN Condensed', label: 'DIN Condensed（窄）', weight: 700 },
+  { name: 'Helvetica Neue', label: 'Helvetica Neue', weight: 700 },
+  { name: 'Avenir Next', label: 'Avenir Next', weight: 700 },
+  { name: 'Arial', label: 'Arial', weight: 700 },
+  { name: 'Arial Black', label: 'Arial Black', weight: 900 },
+  { name: 'Impact', label: 'Impact', weight: 400 },
+  { name: 'Segoe UI', label: 'Segoe UI', weight: 700 },
+  { name: 'Verdana', label: 'Verdana', weight: 700 },
+  { name: 'Consolas', label: 'Consolas', weight: 700 },
+  { name: 'Menlo', label: 'Menlo', weight: 700 },
+  { name: 'Times New Roman', label: 'Times New Roman', weight: 700 },
+  { name: 'Microsoft JhengHei', label: '微軟正黑體', weight: 700 },
+  { name: 'PingFang TC', label: '蘋方', weight: 600 },
+  { name: 'DFKai-SB', label: '標楷體', weight: 400 }
+];
+
+const clampInt = (v, min, max, fallback) => {
+  const n = Math.round(Number(v));
+  return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : fallback;
+};
+function sanitize(raw) {
+  const r = { ...DEFAULTS, ...(raw && typeof raw === 'object' ? raw : {}) };
+  const color = k => /^#[0-9a-f]{6}$/i.test(r[k]) ? r[k] : DEFAULTS[k];
+  return {
+    downSec: clampInt(r.downSec, 0, 59999, DEFAULTS.downSec),
+    upSec: clampInt(r.upSec, 0, 59999, DEFAULTS.upSec),
+    font: String(r.font), customFont: String(r.customFont),
+    size: clampInt(r.size, 10, 100, DEFAULTS.size),
+    bg: color('bg'), downColor: color('downColor'), upColor: color('upColor'),
+    sound: Boolean(r.sound),
+    volume: clampInt(r.volume, 5, 100, DEFAULTS.volume),
+    beepLast: clampInt(r.beepLast, 0, 60, DEFAULTS.beepLast)
+  };
+}
+function load() {
+  try { return sanitize(JSON.parse(localStorage.getItem(STORE_KEY))); }
+  catch { return sanitize(null); }
+}
+function save() {
+  try { localStorage.setItem(STORE_KEY, JSON.stringify(settings)); } catch { /* 無法儲存時仍可使用 */ }
+}
+let settings = load();
+
+/* ---------- 字型量測與自動撐滿 ---------- */
+const ctx = document.createElement('canvas').getContext('2d');
+const EM = 200;
+
+function fontInstalled(name) {
+  const probe = '0123456789:mwiQ';
+  return ['monospace', 'serif'].some(base => {
+    ctx.font = `${EM}px ${base}`;
+    const plain = ctx.measureText(probe).width;
+    ctx.font = `${EM}px ${JSON.stringify(name)}, ${base}`;
+    return ctx.measureText(probe).width !== plain;
+  });
+}
+const availableFonts = FONTS.filter(f => fontInstalled(f.name));
+if (!availableFonts.length) availableFonts.push(FONTS.find(f => f.name === 'Arial'));
+if (settings.font !== CUSTOM && !availableFonts.some(f => f.name === settings.font)) settings.font = availableFonts[0].name;
+
+function currentFont() {
+  const custom = settings.font === CUSTOM;
+  const name = custom ? settings.customFont.trim() : settings.font;
+  const known = FONTS.find(f => f.name === name);
+  return {
+    family: (name ? JSON.stringify(name) + ', ' : '') + 'Arial, sans-serif',
+    weight: known ? known.weight : 700
+  };
+}
+
+let metrics;
+function measure() {
+  const f = currentFont();
+  ctx.font = `${f.weight} ${EM}px ${f.family}`;
+  let width = 0, asc = 0, desc = 0;
+  for (const d of '0123456789') {
+    const t = ctx.measureText(d);
+    width = Math.max(width, t.width);
+    asc = Math.max(asc, t.actualBoundingBoxAscent);
+    desc = Math.max(desc, t.actualBoundingBoxDescent);
+  }
+  const zero = ctx.measureText('0'), colon = ctx.measureText(':'), minus = ctx.measureText(MINUS);
+  const mid = t => (t.actualBoundingBoxAscent - t.actualBoundingBoxDescent) / 2;
+  const digitMid = (asc - desc) / 2;
+  const A = zero.fontBoundingBoxAscent, D = zero.fontBoundingBoxDescent;
+  const baseline = (EM - (A + D)) / 2 + A;
+  metrics = {
+    digit: width / EM, colon: colon.width / EM, minus: minus.width / EM,
+    height: (asc + desc) / EM,
+    shift: (EM / 2 - (baseline - digitMid)) / EM,       // 讓數字真正垂直置中
+    colonShift: (mid(colon) - digitMid) / EM,           // 冒號、負號對齊數字中線
+    minusShift: (mid(minus) - digitMid) / EM
+  };
+  const el = $('time');
+  el.style.fontFamily = f.family;
+  el.style.fontWeight = f.weight;
+  el.style.transform = `translateY(${metrics.shift}em)`;
+  $('sample').style.fontFamily = f.family;
+  $('sample').style.fontWeight = f.weight;
+}
+
+const minuteDigits = sec => Math.max(2, String(Math.floor(sec / 60)).length);
+function fit(over) {
+  const digits = minuteDigits(over ? run.up : run.down) + 2;
+  const units = digits * metrics.digit + metrics.colon + (over ? metrics.minus : 0);
+  const w = stage.clientWidth, h = stage.clientHeight;
+  const byWidth = w * 0.94 / units;
+  const byHeight = Math.max(40, Math.min(h * 0.86, h - 170)) / metrics.height;
+  $('time').style.fontSize = Math.min(byWidth, byHeight) * settings.size / 100 + 'px';
+}
+
+/* ---------- 計時 ---------- */
+const stage = $('stage');
+let run = { down: settings.downSec, up: settings.upSec };
+let acc = 0;            // 已累計毫秒
+let startedAt = null;   // 本次開始的時間點，暫停時為 null
+let prev = 0;           // 上次檢查到的毫秒，用來判斷音效
+
+const total = () => (run.down + run.up) * 1000;
+const running = () => startedAt !== null;
+const inProgress = () => running() || acc > 0;
+const finished = () => !running() && total() > 0 && acc >= total();
+function elapsed() {
+  const e = acc + (running() ? Date.now() - startedAt : 0);
+  return Math.min(total(), Math.max(0, e));
+}
+
+// iPhone 會把背景中的主畫面 App 關掉，所以記住起點，重新開啟時接著算
+const RUN_KEY = 'countdown-timer-run';
+const standalone = navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
+function remember() {
+  if (!standalone) return;
+  try {
+    if (inProgress() && !finished()) localStorage.setItem(RUN_KEY, JSON.stringify({ run, acc, startedAt, savedAt: Date.now() }));
+    else localStorage.removeItem(RUN_KEY);
+  } catch { /* 無法儲存時略過 */ }
+}
+function recall() {
+  if (!standalone) return;
+  try {
+    const s = JSON.parse(localStorage.getItem(RUN_KEY));
+    if (!s) return;
+    const e = s.acc + (s.startedAt === null ? 0 : Date.now() - s.startedAt);
+    const stale = s.startedAt === null && Date.now() - s.savedAt > 3600000;   // 暫停超過一小時就不接續
+    if (!(e > 0 && e < (s.run.down + s.run.up) * 1000) || stale) { localStorage.removeItem(RUN_KEY); return; }
+    run = { down: s.run.down, up: s.run.up };
+    acc = s.acc; startedAt = s.startedAt; prev = e;
+    if (running()) { ticker(true); keepAwake(true); }
+  } catch { /* 資料不完整時從頭開始 */ }
+}
+
+function start() {
+  if (running()) return;
+  if (finished()) reset();
+  if (total() === 0) return;
+  audio();
+  startedAt = Date.now();
+  prev = acc;
+  ticker(true);
+  keepAwake(true);
+  remember(); wake(); render();
+}
+function pause() {
+  if (!running()) return;
+  acc = elapsed();
+  startedAt = null;
+  ticker(false);
+  keepAwake(false);
+  remember(); wake(); render();
+}
+function reset() {
+  acc = 0; startedAt = null; prev = 0;
+  run = { down: settings.downSec, up: settings.upSec };
+  ticker(false);
+  keepAwake(false);
+  remember(); wake(); render();
+}
+function tick() {
+  if (!running()) return;
+  const e = elapsed();
+  playDue(prev, e);
+  prev = e;
+  if (e >= total()) pause(); else render();
+}
+
+// 用 Worker 觸發，分頁在背景時也不會被瀏覽器降速
+let worker = null, fallbackTimer = 0;
+try {
+  const src = 'let t;onmessage=e=>{clearInterval(t);if(e.data)t=setInterval(()=>postMessage(0),50)}';
+  worker = new Worker(URL.createObjectURL(new Blob([src], { type: 'text/javascript' })));
+  worker.onmessage = tick;
+  worker.onerror = () => { worker = null; if (running()) ticker(true); };
+} catch { worker = null; }
+function ticker(on) {
+  if (worker) { worker.postMessage(on); return; }
+  clearInterval(fallbackTimer);
+  if (on) fallbackTimer = setInterval(tick, 50);
+}
+
+let wakeLock = null;
+async function keepAwake(on) {
+  try {
+    if (on && navigator.wakeLock) {
+      if (wakeLock && !wakeLock.released) return;
+      const lock = await navigator.wakeLock.request('screen');
+      if (running()) wakeLock = lock; else lock.release();
+    } else if (!on && wakeLock) { const l = wakeLock; wakeLock = null; await l.release(); }
+  } catch { /* 不支援時略過 */ }
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && running()) { keepAwake(true); audio(); tick(); }
+});
+
+/* ---------- 顯示 ---------- */
+const clock = (sec, pad) => String(Math.floor(sec / 60)).padStart(pad, '0') + ':' + String(sec % 60).padStart(2, '0');
+
+let shown = '';
+function render() {
+  const e = elapsed(), zeroAt = run.down * 1000;
+  const over = e >= zeroAt && total() > 0;
+  const sec = over ? Math.floor((e - zeroAt) / 1000) : Math.ceil((zeroAt - e) / 1000);
+  const text = clock(sec, 2);
+  const key = `${over}|${text}`;
+
+  document.documentElement.style.setProperty('--fg', over ? settings.upColor : settings.downColor);
+  if (key !== shown) {
+    shown = key;
+    const chars = (over ? [MINUS] : []).concat([...text]);
+    $('time').replaceChildren(...chars.map(c => {
+      const s = document.createElement('span');
+      s.textContent = c;
+      if (c === ':') { s.style.width = metrics.colon + 'em'; s.style.transform = `translateY(${metrics.colonShift}em)`; }
+      else if (c === MINUS) {
+        s.style.width = metrics.minus + 'em';
+        s.style.transform = `translateY(${metrics.minusShift}em)`;
+        if (sec === 0) s.style.visibility = 'hidden';   // 00:00 不顯示負號，但先留好位置
+      }
+      else s.style.width = metrics.digit + 'em';
+      return s;
+    }));
+    const label = (over && sec > 0 ? '-' : '') + text;
+    $('time').setAttribute('aria-label', label);
+    document.title = inProgress() ? `${label} 倒數計時器` : '倒數計時器';
+    fit(over);
+  }
+  if (!inProgress()) document.title = '倒數計時器';
+  $('toggleText').textContent = running() ? '暫停' : finished() ? '重新開始' : acc > 0 ? '繼續' : '開始';
+  $('toggle').disabled = total() === 0;
+  renderTimeHint();
+}
+function renderTimeHint() {
+  const none = settings.downSec + settings.upSec === 0;
+  const pending = inProgress() && (settings.downSec !== run.down || settings.upSec !== run.up);
+  $('timeHint').hidden = !none && !pending;
+  $('timeHint').textContent = none ? '倒數與正數時間不能都是 0。' : '計時尚未重設，新時間會在按「重設」後生效。';
+}
+function redraw() { shown = ''; render(); }
+
+/* ---------- 音效 ---------- */
+let ac = null, master = null, audioReady = null;
+function audio() {
+  if (!ac) {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return null;
+    // iPhone 開著靜音模式時也要出聲（需系統支援 Audio Session）
+    try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch { /* 不支援時略過 */ }
+    ac = new AC();
+    const limiter = ac.createDynamicsCompressor();
+    master = ac.createGain();
+    master.connect(limiter).connect(ac.destination);
+    setVolume();
+  }
+  // 來電或切換 App 後，iPhone 會中斷聲音，需要重新啟動
+  audioReady = ac.state === 'running' ? Promise.resolve() : ac.resume().catch(() => {});
+  return ac;
+}
+function setVolume() { if (master) master.gain.value = settings.sound ? settings.volume / 100 : 0; }
+function tone(freq, at, dur, peak) {
+  const osc = ac.createOscillator(), g = ac.createGain(), t = ac.currentTime + at;
+  osc.frequency.value = freq;
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.exponentialRampToValueAtTime(peak, t + 0.008);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  osc.connect(g).connect(master);
+  osc.start(t); osc.stop(t + dur + 0.02);
+}
+const SOUNDS = {
+  tick() { tone(880, 0, 0.14, 0.6); },
+  zero() { for (const at of [0, 0.45, 0.9]) { tone(1047, at, 1.3, 0.6); tone(2094, at, 0.8, 0.22); tone(3141, at, 0.4, 0.1); } },
+  end() { for (const [f, at] of [[784, 0], [523, 0.5]]) { tone(f, at, f === 523 ? 1.8 : 0.9, 0.7); tone(f * 2, at, 0.6, 0.2); } }
+};
+let playSeq = 0;
+async function play(name) {
+  if (!settings.sound || !audio()) return;
+  const seq = ++playSeq, asked = Date.now();
+  await audioReady;
+  // 聲音剛恢復時只播最新的一個，太晚的不補播
+  if (seq === playSeq && ac.state === 'running' && Date.now() - asked < 1500) SOUNDS[name]();
+}
+
+function playDue(from, to) {
+  const due = [];
+  for (let k = settings.beepLast; k >= 1; k--) due.push([(run.down - k) * 1000, 'tick']);
+  if (run.down > 0) due.push([run.down * 1000, 'zero']);
+  if (run.up > 0) due.push([total(), 'end']);
+  // 電腦睡眠後醒來時，過期太久的音效不補播
+  const hit = due.filter(([t]) => t > from && t <= to && to - t < 1500);
+  if (hit.length) play(hit[hit.length - 1][1]);
+}
+
+/* ---------- 設定面板 ---------- */
+const panel = $('panel');
+const timeFields = { downSec: ['downMin', 'downSecs'], upSec: ['upMin', 'upSecs'] };
+
+$('font').append(
+  ...availableFonts.map(f => new Option(f.label, f.name)),
+  new Option('自行輸入…', CUSTOM)
+);
+
+function fillTimeFields() {
+  for (const [key, [m, s]] of Object.entries(timeFields)) {
+    $(m).value = Math.floor(settings[key] / 60);
+    $(s).value = settings[key] % 60;
+  }
+}
+function fillPanel() {
+  fillTimeFields();
+  for (const k of ['font', 'customFont', 'size', 'bg', 'downColor', 'upColor', 'volume', 'beepLast']) $(k).value = settings[k];
+  $('sound').checked = settings.sound;
+}
+function apply() {
+  document.documentElement.style.setProperty('--bg', settings.bg);
+  $('themeColor').content = settings.bg;
+  $('sizeOut').textContent = settings.size + '%';
+  $('volumeOut').textContent = settings.volume + '%';
+  for (const k of ['bg', 'downColor', 'upColor']) $(k + 'Hex').textContent = settings[k].toUpperCase();
+  $('sampleDown').style.color = settings.downColor;
+  $('sampleUp').style.color = settings.upColor;
+  $('sampleDown').textContent = clock(settings.downSec, 2);
+  $('sampleUp').textContent = MINUS + clock(settings.upSec, 2);
+  const custom = settings.font === CUSTOM, name = settings.customFont.trim();
+  $('customRow').hidden = !custom;
+  $('fontHint').hidden = !(custom && name && !fontInstalled(name));
+  $('muteText').textContent = settings.sound ? '靜音' : '開啟音效';
+  for (const b of document.querySelectorAll('[data-test]')) b.disabled = !settings.sound;
+  setVolume();
+  measure();
+  redraw();
+}
+function change(patch) {
+  settings = sanitize({ ...settings, ...patch });
+  if (!inProgress()) run = { down: settings.downSec, up: settings.upSec };
+  save();
+  apply();
+}
+
+for (const [key, [m, s]] of Object.entries(timeFields)) {
+  const read = () => change({ [key]: clampInt($(m).value, 0, 999, 0) * 60 + clampInt($(s).value, 0, 59, 0) });
+  for (const id of [m, s]) {
+    $(id).addEventListener('input', read);
+    $(id).addEventListener('change', () => { read(); fillTimeFields(); });
+  }
+}
+for (const k of ['font', 'customFont', 'size', 'bg', 'downColor', 'upColor', 'volume', 'beepLast'])
+  $(k).addEventListener('input', () => {
+    change({ [k]: $(k).value });
+    if (k === 'font' && settings.font === CUSTOM) $('customFont').focus();
+  });
+$('beepLast').addEventListener('change', () => { $('beepLast').value = settings.beepLast; });
+$('sound').addEventListener('change', () => change({ sound: $('sound').checked }));
+$('restore').addEventListener('click', () => { change({ ...DEFAULTS, font: availableFonts[0].name }); fillPanel(); });
+for (const b of document.querySelectorAll('[data-test]')) b.addEventListener('click', () => play(b.dataset.test));
+
+function togglePanel(open = panel.hidden) {
+  panel.hidden = !open;
+  document.body.classList.toggle('panel-open', open);
+  $('settings').setAttribute('aria-expanded', String(open));
+  if (open) panel.focus();
+  wake();
+}
+function toggleRun() { running() ? pause() : start(); }
+function toggleMute() { change({ sound: !settings.sound }); $('sound').checked = settings.sound; }
+function toggleFull() {
+  if (!document.fullscreenEnabled) return;
+  const p = document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
+  p.catch(() => {});
+}
+
+$('toggle').addEventListener('click', toggleRun);
+$('reset').addEventListener('click', reset);
+$('full').addEventListener('click', toggleFull);
+$('mute').addEventListener('click', toggleMute);
+$('settings').addEventListener('click', () => togglePanel());
+$('close').addEventListener('click', () => togglePanel(false));
+$('full').hidden = !document.fullscreenEnabled;
+
+// 滑鼠點過按鈕後移開焦點，空白鍵才會固定是開始／暫停
+document.addEventListener('click', e => {
+  const b = e.target.closest('button');
+  if (b && e.detail > 0) b.blur();
+});
+
+/* ---------- 快捷鍵 ---------- */
+document.addEventListener('keydown', e => {
+  if (e.ctrlKey || e.altKey || e.metaKey || e.repeat) return;
+  const t = e.target;
+  if (e.code === 'Escape' && !panel.hidden) { togglePanel(false); return; }
+  if (t.matches('input[type=text], select')) return;
+  if (e.code === 'Space') {
+    if (t.matches('button, input[type=checkbox], input[type=color]')) return;
+    e.preventDefault(); toggleRun(); return;
+  }
+  const action = { KeyR: reset, KeyF: toggleFull, KeyM: toggleMute, KeyS: () => togglePanel() }[e.code];
+  if (action) { e.preventDefault(); action(); }
+});
+
+/* ---------- 計時中自動隱藏控制列 ---------- */
+const quietDelay = matchMedia('(pointer: coarse)').matches ? 4000 : 2500;
+let quietTimer = 0, lastX = -1, lastY = -1, swallowClick = false;
+function wake() {
+  document.body.classList.remove('quiet');
+  clearTimeout(quietTimer);
+  if (running() && panel.hidden) quietTimer = setTimeout(() => document.body.classList.add('quiet'), quietDelay);
+}
+document.addEventListener('pointermove', e => {
+  if (e.clientX === lastX && e.clientY === lastY) return;
+  lastX = e.clientX; lastY = e.clientY;
+  wake();
+});
+document.addEventListener('pointerdown', () => {
+  // 控制列隱藏時，第一下只用來喚出它，不會誤按到底下的按鈕
+  swallowClick = document.body.classList.contains('quiet');
+  wake();
+}, true);
+// 手機要等手指放開才允許啟動聲音與防熄屏
+for (const type of ['pointerup', 'touchend'])
+  document.addEventListener(type, () => { if (running()) { audio(); keepAwake(true); } }, true);
+document.addEventListener('keydown', () => { swallowClick = false; }, true);
+document.addEventListener('click', e => {
+  if (!swallowClick) return;
+  swallowClick = false;
+  e.preventDefault(); e.stopImmediatePropagation();
+}, true);
+new ResizeObserver(redraw).observe(stage);
+
+recall();
+fillPanel();
+apply();
+wake();
+</script>
+<script>
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+</script>
+</body>
+</html>
